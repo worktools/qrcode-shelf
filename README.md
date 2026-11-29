@@ -10,6 +10,12 @@ TODO
 
 ### Workflow
 
+#### Calcit 0.51.0
+
+开发时请同时使用 Calcit CLI 和 `@calcit/procs` 0.51.0，按 `deps.cirru` 重新安装正式依赖并生成 JavaScript。二维码、条码、备注和插件的既有存档格式保持不变。
+
+正式依赖更新至 Reel 0.11.13、UI 0.16.8、Respo 0.20.2、Feather 0.6.16、Alerts 0.14.14、JS-FFI 0.2.27，传递 Router 0.12.20。异构存档与插件状态仍保留开放的 Map 边界。
+
 #### Calcit 0.49.0
 
 升级 CLI 和 `@calcit/procs` 到 **0.49.0** 后，按 `deps.cirru` 安装并重新生成 JS。正式模块为 Reel 0.11.11、UI 0.16.7、Respo 0.20.1、Feather 0.6.15、Alerts 0.14.13、JS-FFI 0.2.26，传递 Router 0.12.19。
