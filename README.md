@@ -10,6 +10,10 @@ TODO
 
 ### Workflow
 
+#### Calcit 0.53.0
+
+开发时使用正式 Calcit / `@calcit/procs` 0.53.0，重新安装依赖并生成 JavaScript。二维码、条码、备注和插件存档合同保持；正式依赖为 Reel 0.11.16、UI 0.16.11、Respo 0.20.5、Feather 0.6.18、Alerts 0.14.17 和 JS FFI 0.2.31。
+
 #### Calcit 0.51.0
 
 开发时请同时使用 Calcit CLI 和 `@calcit/procs` 0.51.0，按 `deps.cirru` 重新安装正式依赖并生成 JavaScript。二维码、条码、备注和插件的既有存档格式保持不变。
