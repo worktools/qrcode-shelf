@@ -53,7 +53,7 @@
                 (:none) &unit
                 (:some image)
                   try
-                    jsbarcode image code $ to-js-data $ merge
+                    jsbarcode image code $ calcit.js/to-js-data $ merge
                       {} $ :displayValue false
                       match format
                         (:gs1-128)
@@ -397,7 +397,7 @@
           :schema $ quote $ Fn schema/Op (-> Unit) (:features :io :js-ffi :state)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! () (println |Running-mode: config/dev?)
-            when config/dev? $ load-console-formatter!
+            when config/dev? $ calcit.js/load-console-formatter!
             match
               browser/storage-get $ .unwrap $ get config/site :storage-key
               (:some raw)
