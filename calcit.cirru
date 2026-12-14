@@ -10,6 +10,13 @@
   :files $ {}
     'app.comp.barcode $ %{} 'FileEntry
       :defs $ {}
+        'MenuOptionValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion MenuOptionValue String (Map Tag Number) (List respo-alerts.schema/MenuItem)
+            Fn (JsNullish respo-alerts.schema/MenuItem)
+              Fn app.schema/Op $ -> Unit
+              -> Unit
+          :examples $ []
+          :schema $ quote UnionDef
         'barcodes-list $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def barcodes-list
             [] (app.schema/BarcodeFormat :code-128) (app.schema/BarcodeFormat :gs1-128)
@@ -18,23 +25,27 @@
         'comp-barcode $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-barcode (states code code-data)
             let
-                code-menu-plugin $ use-modal-menu-with (>> states :codes)
-                  {} (:title |Demo)
-                    :style $ {} $ :width 300
-                    :backdrop-style $ {}
-                    :items $ .map barcodes-list $ fn (format)
-                      match format
-                        (:code-128) (app.schema/BarcodeMenuItem :item :code-128 |CODE128)
-                        (:gs1-128) (app.schema/BarcodeMenuItem :item :gs1-128 |GS1-128)
-                    :on-result $ fn (result d!)
-                      match (try-decode-map-as result app.schema/BarcodeMenuItem)
-                        (:ok item)
-                          match item $
-                            :item selected _
-                            d! $ app.schema/Op :code-format (code-data :id) (app.schema/decode-barcode-format selected)
-                        (:err _) &unit
-                      , &unit
-                  , app.schema/plugin-state-op
+                menu-options $ ->
+                  assert-type ({}) (Map Tag MenuOptionValue)
+                  assoc :title |Demo
+                  assoc :style $ {} $ :width 300
+                  assoc :backdrop-style $ assert-type ({}) (Map Tag Number)
+                  assoc :items $ .map barcodes-list $ fn (format)
+                    match format
+                      (:code-128) (respo-alerts.schema/MenuItem :item :code-128 |CODE128)
+                      (:gs1-128) (respo-alerts.schema/MenuItem :item :gs1-128 |GS1-128)
+                  assoc :on-result $ fn (result d!)
+                    hint-fn $ Fn (JsNullish respo-alerts.schema/MenuItem)
+                      Fn app.schema/Op $ -> Unit
+                      -> Unit
+                    match (js-nullish->option result)
+                      (:some item)
+                        match item $
+                          :item selected _
+                          d! $ app.schema/Op :code-format (code-data :id) (app.schema/decode-barcode-format selected)
+                      (:none) &unit
+                    , &unit
+                code-menu-plugin $ use-modal-menu-with (>> states :codes) menu-options app.schema/plugin-state-op
               []
                 effect-render-code code $ code-data :format
                 div
@@ -43,7 +54,7 @@
                     img $ {}
                   .render code-menu-plugin
           :examples $ []
-          :schema $ quote $ Fn (Map Dynamic StateValue) String app.schema/CodeView (-> respo.schema/Component) (:generics StateValue) (:features :js-ffi)
+          :schema $ quote $ Fn respo.schema/States String app.schema/CodeView (-> respo.schema/Component) (:features :js-ffi)
         'effect-render-code $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defeffect effect-render-code (code format) (action el)
             when
@@ -52,15 +63,18 @@
                 browser/element-query-selector (browser/element-host el) |img
                 (:none) &unit
                 (:some image)
-                  try
-                    jsbarcode image code $ calcit.js/to-js-data $ merge
-                      {} $ :displayValue false
-                      match format
-                        (:gs1-128)
-                          {} (:format |CODE128) (:ean128 true)
-                        (:code-128)
-                          {} $ :format |CODE128
-                    fn (error) (js/console.error error) (browser/element-set-attribute! image |src |) (browser/element-set-attribute! image |alt |Failed-to-render)
+                  match
+                    try-js $ let
+                        render-barcode! $ js-cast jsbarcode $ Fn js-ffi.browser/DomElementHost String JsObject (-> Unit)
+                        opts $ match format
+                          (:gs1-128)
+                            js-object (:displayValue false) (:format |CODE128) (:ean128 true)
+                          (:code-128)
+                            js-object (:displayValue false) (:format |CODE128)
+                      render-barcode! image code opts
+                    (:ok _) &unit
+                    (:err error)
+                      do (js/console.error error) (browser/element-set-attribute! image |src |) (browser/element-set-attribute! image |alt |Failed-to-render)
             , &unit
           :examples $ []
           :schema $ quote $ Fn String app.schema/BarcodeFormat (-> respo.schema/Effect) (:features :js-ffi)
@@ -85,7 +99,7 @@
                 store $ :store reel
                 states $ decode-map-as
                   .unwrap $ get store :states
-                  Map Tag Dynamic
+                  Map Tag schema/StateValue
                 remove-plugin $ use-confirm-with (>> states :remove)
                   {} $ :text "|Are use sure to remove?"
                   , app.schema/plugin-state-op
@@ -101,7 +115,9 @@
                   if
                     match (get store :pointer)
                       (:some pointer)
-                        .some? $ nil->option pointer
+                        match pointer
+                          (String _) true
+                          _ false
                       (:none) false
                     div
                       {} $ :style $ merge ui/expand ui/column
@@ -115,8 +131,9 @@
                             :cursor :pointer
                           fn (e d!)
                             hint-fn $ Fn respo.schema/RespoEvent
-                              Fn schema/Op $ -> Unit
+                              Fn schema/Op (-> Unit) (:features :io :state)
                               -> Unit
+                              :features :io :state
                             d! $ :: :touch-code $ decode-map-as
                               .unwrap-or (get store :pointer) |
                               , String
@@ -124,8 +141,11 @@
                             , &unit
                       let
                           code-data $ app.schema/read-code-view $ .unwrap-or
-                            get-in store $ [] :codes $ .unwrap-or (get store :pointer) |
-                            , nil
+                            get (app.schema/read-codes store)
+                              decode-map-as
+                                .unwrap-or (get store :pointer) |
+                                , String
+                            assert-type ({}) (Map Tag schema/StateValue)
                           code $ code-data :code
                         div
                           {} $ :style $ merge ui/expand ui/center
@@ -140,8 +160,9 @@
                                 :cursor :pointer
                               fn (e d!)
                                 hint-fn $ Fn respo.schema/RespoEvent
-                                  Fn schema/Op $ -> Unit
+                                  Fn schema/Op (-> Unit) (:features :io :state)
                                   -> Unit
+                                  :features :io :state
                                 d! $ :: :toggle-barcode $ code-data :id
                                 , &unit
                           if (code-data :barcode?)
@@ -207,7 +228,7 @@
                     , None
           :examples $ []
           :schema $ quote $ Fn
-            reel.typed/State schema/Op $ Map Tag Dynamic
+            reel.typed/State schema/Op $ Map Tag schema/StateValue
             Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
             :features :io :js-ffi :state
@@ -240,7 +261,7 @@
                   comp-i |edit 14 $ hsl 0 0 80
                 .render note-plugin
           :examples $ []
-          :schema $ quote $ Fn (Map Dynamic StateValue) schema/CodeView (-> respo.schema/Component) (:generics StateValue) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn respo.schema/States schema/CodeView (-> respo.schema/Component) (:features :io :js-ffi :state)
         'comp-sidebar $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-sidebar (store)
             div
@@ -286,7 +307,7 @@
                             Some $ comp-i |bar-chart 16 $ hsl 0 0 0
                             , None
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn (Map Tag schema/StateValue) (-> respo.schema/Component) (:features :js-ffi)
         'effect-layout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defeffect effect-layout () (action el) &unit
           :examples $ []
@@ -336,7 +357,7 @@
               div ({})
                 img $ {}
           :examples $ []
-          :schema $ quote $ Fn String (-> respo.schema/Component) (:features :js-ffi)
+          :schema $ quote $ Fn String (-> respo.schema/Component) (:features :io :js-ffi :state)
         'effect-render-code $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defeffect effect-render-code (code) (action el)
             when
@@ -353,7 +374,7 @@
                       fn (error) (js/console.error error) (browser/element-set-attribute! image |alt |Failed-to-render)
             , &unit
           :examples $ []
-          :schema $ quote $ Fn String (-> respo.schema/Effect) (:features :js-ffi)
+          :schema $ quote $ Fn String (-> respo.schema/Effect) (:features :io :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.qrcode
           :require
@@ -387,7 +408,7 @@
           :code $ quote $ defref *reel (typed/new-reel schema/store)
           :examples $ []
           :schema $ quote $ Ref
-            typed/State schema/Op $ Map Tag Dynamic
+            typed/State schema/Op $ Map Tag schema/StateValue
         'dispatch! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch! (op)
             when config/dev? $ println |Dispatch: op
@@ -401,14 +422,10 @@
             match
               browser/storage-get $ .unwrap $ get config/site :storage-key
               (:some raw)
-                match (try-parse-cirru-edn raw)
-                  (:ok data)
-                    match
-                      try-decode-map-as data $ Map Tag Dynamic
-                      (:ok saved)
-                        dispatch! $ :: :hydrate-storage saved
-                      (:err _)
-                        raise "|QRcode Shelf storage must be a Map<Tag, Dynamic>; original data retained and automatic saving not started."
+                match
+                  try-parse-cirru-edn-as raw $ Map Tag app.schema/StateValue
+                  (:ok saved)
+                    dispatch! $ :: :hydrate-storage saved
                   (:err _)
                     raise "|Unable to parse QRcode Shelf storage; original data retained and automatic saving not started."
               (:none) &unit
@@ -490,8 +507,8 @@
           :doc "|Dispatch Op of QRCode Shelf, bound to the :dispatch-op type slot. Reel Control is delivered through its own callback."
           :code $ quote $ defenum Op
             :states (List respo.schema/CoordKey) StateValue
-            :plugin-state (List respo.schema/CoordKey) (Map Dynamic Dynamic)
-            :hydrate-storage $ Map Tag Dynamic
+            :plugin-state (List respo.schema/CoordKey) (Map respo.schema/CoordKey StateValue)
+            :hydrate-storage $ Map Tag StateValue
             :add-code String
             :touch-code String
             :pointer String
@@ -502,7 +519,7 @@
           :examples $ []
           :schema $ quote EnumDef
         'StateValue $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defunion StateValue Bool Number String Tag (List StateValue) (Map respo.schema/CoordKey StateValue)
+          :code $ quote $ defunion StateValue Bool Number String Tag (Option StateValue) (List StateValue) (Map respo.schema/CoordKey StateValue)
           :examples $ []
           :schema $ quote UnionDef
         'decode-barcode-format $ %{} 'CodeEntry (:doc |)
@@ -542,19 +559,40 @@
               assert= true $ legacy-truthy? 0
               assert= true $ legacy-truthy? |
             :tags $ #{} :unit
+        'parse-store $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn parse-store (raw)
+            try-parse-cirru-edn-as raw $ Map Tag app.schema/StateValue
+          :examples $ []
+          :schema $ quote $ Fn String
+            -> $ Result (Map Tag StateValue) String
+            :open :decode
         'plugin-state-op $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn plugin-state-op (cursor state) (Op :plugin-state cursor state)
+          :code $ quote $ defn plugin-state-op (cursor state)
+            Op :plugin-state cursor $ decode-map-as state $ Map respo.schema/CoordKey StateValue
           :examples $ []
           :schema $ quote $ Fn (List respo.schema/CoordKey) (Map K V) (-> Op) (:generics K V)
         'read-code-view $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn read-code-view (raw)
+          :code $ quote $ defn read-code-view (fields)
             let
-                fields $ decode-map-as raw $ Map Tag Dynamic
-                note $ .and-then (get fields :note)
-                  fn (value)
-                    if (legacy-truthy? value)
-                      Some $ decode-map-as value String
-                      , None
+                note $ match (get fields :note)
+                  (:some value)
+                    match value
+                      (String text) (Some text)
+                      _ None
+                  (:none) None
+                barcode-flag $ match (get fields :barcode?)
+                  (:some v)
+                    match v
+                      (Bool b) b
+                      _ $ legacy-truthy? v
+                  (:none) false
+                format-val $ match (get fields :barcode-format)
+                  (:some v)
+                    match v
+                      (Tag t) (decode-barcode-format t)
+                      (String s) (decode-barcode-format s)
+                      _ $ BarcodeFormat :code-128
+                  (:none) (BarcodeFormat :code-128)
               CodeView :id
                 decode-map-as
                   .unwrap $ get fields :id
@@ -567,71 +605,129 @@
                     decode-map-as
                       .unwrap $ get fields :time
                       , Number
-                    , :note note :barcode?
-                      legacy-truthy? $ .unwrap-or (get fields :barcode?) false
-                      , :format $ decode-barcode-format $ .unwrap-or (get fields :barcode-format) :code-128
+                    , :note note :barcode? barcode-flag :format format-val
           :examples $ []
-          :schema $ quote $ Fn Input (-> CodeView) (:generics Input)
+          :schema $ quote $ Fn (Map Tag StateValue) (-> CodeView)
         'read-codes $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn read-codes (store)
-            decode-map-as
-              .unwrap $ get store :codes
-              Map String $ Map Tag Dynamic
+            let
+                raw-codes $ decode-map-as
+                  .unwrap $ get store :codes
+                  Map respo.schema/CoordKey $ Map Tag StateValue
+                empty-codes $ assert-type ({})
+                  Map String $ Map Tag StateValue
+              foldl (.to-list raw-codes) empty-codes $ fn (acc pair)
+                let
+                    k $ nth pair 0
+                    v $ nth pair 1
+                    key-str $ match k
+                      (String s) s
+                      (Tag t) (.to-string t)
+                      (Number n) (str n)
+                  assoc acc key-str v
           :examples $ []
-          :schema $ quote $ Fn Input
-            -> $ Map String $ Map Tag Dynamic
-            :generics Input
+          :schema $ quote $ Fn (Map Tag StateValue)
+            -> $ Map String $ Map Tag StateValue
         'store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def store
             {}
-              :states $ {} $ :cursor ([])
-              :codes $ {}
-              :pointer nil
+              :states $ {} $ :cursor
+                assert-type ([]) (List StateValue)
+              :codes $ assert-type ({}) (Map respo.schema/CoordKey StateValue)
+              :pointer None
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag StateValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.schema
     'app.updater $ %{} 'FileEntry
       :defs $ {} $ 'updater
         %{} 'CodeEntry (:doc |)
           :code $ quote $ defn updater (store op op-id op-time)
-            decode-map-as
-              match op
-                (:states cursor state) (update-states store cursor state)
-                (:plugin-state cursor state) (update-states store cursor state)
-                (:hydrate-storage value) value
-                (:add-code value)
+            match op
+              (:states cursor state)
+                assoc store :states $ decode-map-as
+                  respo.cursor/update-state-tree
+                    .unwrap-or (get store :states) ({})
+                    , cursor state
+                  , schema/StateValue
+              (:plugin-state cursor state)
+                assoc store :states $ decode-map-as
+                  respo.cursor/update-state-tree
+                    .unwrap-or (get store :states) ({})
+                    , cursor state
+                  , schema/StateValue
+              (:hydrate-storage value) value
+              (:add-code value)
+                let
+                    codes $ schema/read-codes store
+                    entry $ assert-type
+                      {} (:id op-id) (:code value) (:time op-time) (:note None) (:timestamp None) (:barcode? false) (:barcode-format None)
+                      Map Tag schema/StateValue
                   -> store
-                    assoc-in ([] :codes op-id)
-                      {} (:id op-id) (:code value) (:time op-time) (:note nil) (:timestamp nil) (:barcode? false) (:barcode-format nil)
+                    assoc :codes $ decode-map-as (assoc codes op-id entry) schema/StateValue
                     assoc :pointer op-id
-                (:touch-code id)
-                  assoc-in store ([] :codes id :time) op-time
-                (:pointer id) (assoc store :pointer id)
-                (:remove-code id)
+              (:touch-code id)
+                let
+                    codes $ schema/read-codes store
+                    entry $ match (get codes id)
+                      (:some existing) (assoc existing :time op-time)
+                      (:none)
+                        assert-type
+                          {} $ :time op-time
+                          Map Tag schema/StateValue
+                  assoc store :codes $ decode-map-as (assoc codes id entry) schema/StateValue
+              (:pointer id) (assoc store :pointer id)
+              (:remove-code id)
+                let
+                    codes $ schema/read-codes store
                   -> store
-                    dissoc-in $ [] :codes id
-                    assoc :pointer nil
-                (:note-code id note)
-                  match note
-                    (:some text)
-                      assoc-in store ([] :codes id :note) text
-                    (:none)
-                      assoc-in store ([] :codes id :note) nil
-                (:code-format id format)
-                  assoc-in store ([] :codes id :barcode-format)
-                    match format
+                    assoc :codes $ decode-map-as (dissoc codes id) schema/StateValue
+                    assoc :pointer None
+              (:note-code id note)
+                let
+                    codes $ schema/read-codes store
+                    note-val $ match note
+                      (:some text) (assert-type text schema/StateValue)
+                      (:none) (assert-type None schema/StateValue)
+                    entry $ match (get codes id)
+                      (:some existing) (assoc existing :note note-val)
+                      (:none)
+                        assert-type
+                          {} $ :note note-val
+                          Map Tag schema/StateValue
+                  assoc store :codes $ decode-map-as (assoc codes id entry) schema/StateValue
+              (:code-format id format)
+                let
+                    codes $ schema/read-codes store
+                    fmt-tag $ match format
                       (:code-128) :code-128
                       (:gs1-128) :gs1-128
-                (:toggle-barcode id)
-                  assoc-in store ([] :codes id :barcode?)
-                    schema/legacy-not $ .unwrap-or
-                      get-in store $ [] :codes id :barcode?
-                      , false
-              Map Tag Dynamic
+                    entry $ match (get codes id)
+                      (:some existing) (assoc existing :barcode-format fmt-tag)
+                      (:none)
+                        assert-type
+                          {} $ :barcode-format fmt-tag
+                          Map Tag schema/StateValue
+                  assoc store :codes $ decode-map-as (assoc codes id entry) schema/StateValue
+              (:toggle-barcode id)
+                let
+                    codes $ schema/read-codes store
+                    current-flag $ match (get codes id)
+                      (:some existing)
+                        match (get existing :barcode?)
+                          (:some v) (schema/legacy-not v)
+                          (:none) true
+                      (:none) true
+                    entry $ match (get codes id)
+                      (:some existing) (assoc existing :barcode? current-flag)
+                      (:none)
+                        assert-type
+                          {} $ :barcode? current-flag
+                          Map Tag schema/StateValue
+                  assoc store :codes $ decode-map-as (assoc codes id entry) schema/StateValue
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) schema/Op String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/StateValue) schema/Op String Number
+            -> $ Map Tag schema/StateValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater
           :require
