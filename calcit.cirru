@@ -35,7 +35,7 @@
                       (:code-128) (respo-alerts.schema/MenuItem :item :code-128 |CODE128)
                       (:gs1-128) (respo-alerts.schema/MenuItem :item :gs1-128 |GS1-128)
                   assoc :on-result $ fn (result d!)
-                    hint-fn $ Fn (JsNullish respo-alerts.schema/MenuItem)
+                    fn-type $ Fn (JsNullish respo-alerts.schema/MenuItem)
                       Fn app.schema/Op $ -> Unit
                       -> Unit
                     match (js-nullish->option result)
@@ -130,11 +130,11 @@
                             :color $ hsl 200 80 80
                             :cursor :pointer
                           fn (e d!)
-                            hint-fn $ Fn respo.schema/RespoEvent
+                            fn-type $ Fn respo.schema/RespoEvent
                               Fn schema/Op (-> Unit) (:features :io :state)
                               -> Unit
                               :features :io :state
-                            d! $ :: :touch-code $ decode-map-as
+                            d! $ schema/Op :touch-code $ decode-map-as
                               .unwrap-or (get store :pointer) |
                               , String
                             scroll-first!
@@ -159,11 +159,11 @@
                                 :font-size 20
                                 :cursor :pointer
                               fn (e d!)
-                                hint-fn $ Fn respo.schema/RespoEvent
+                                fn-type $ Fn respo.schema/RespoEvent
                                   Fn schema/Op (-> Unit) (:features :io :state)
                                   -> Unit
                                   :features :io :state
-                                d! $ :: :toggle-barcode $ code-data :id
+                                d! $ schema/Op :toggle-barcode $ code-data :id
                                 , &unit
                           if (code-data :barcode?)
                             comp-barcode (>> states :barcode) code code-data
@@ -175,11 +175,11 @@
                         span $ {}
                         span
                           {} $ :on-click $ fn (e d!)
-                            hint-fn $ Fn respo.schema/RespoEvent
+                            fn-type $ Fn respo.schema/RespoEvent
                               Fn schema/Op $ -> Unit
                               -> Unit
                             .show remove-plugin d! $ fn ()
-                              d! $ :: :remove-code $ decode-map-as
+                              d! $ schema/Op :remove-code $ decode-map-as
                                 .unwrap-or (get store :pointer) |
                                 , String
                               match
@@ -191,7 +191,7 @@
                                       (:ok ptr) (.dissoc codes ptr)
                                       (:err _) codes
                                 (:some id)
-                                  d! $ :: :pointer id
+                                  d! $ schema/Op :pointer id
                                 (:none) &unit
                             , &unit
                           comp-i |x-circle 20 $ hsl 0 80 70
@@ -208,13 +208,13 @@
                       {}
                         :style $ {} $ :cursor :pointer
                         :on-click $ fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
                           .show create-plugin d! $ fn (result)
-                            hint-fn $ Fn String $ -> Unit
+                            fn-type $ Fn String $ -> Unit
                             when-not (blank? result)
-                              d! $ :: :add-code result
+                              d! $ schema/Op :add-code result
                             , &unit
                           , &unit
                       comp-i |plus-square 28 $ hsl 200 80 80
@@ -249,14 +249,14 @@
                   {}
                     :style $ {} $ :cursor :pointer
                     :on-click $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                       .show note-plugin d! $ fn (result)
-                        hint-fn $ Fn String $ -> Unit
+                        fn-type $ Fn String $ -> Unit
                         let
                             id $ code :id
-                          d! $ :: :note-code id $ if (blank? result) None (Some result)
+                          d! $ schema/Op :note-code id $ if (blank? result) None (Some result)
                       , &unit
                   comp-i |edit 14 $ hsl 0 0 80
                 .render note-plugin
@@ -287,10 +287,10 @@
                             assoc style-card :background-color :white
                             , style-card
                           :on-click $ fn (e d!)
-                            hint-fn $ Fn respo.schema/RespoEvent
+                            fn-type $ Fn respo.schema/RespoEvent
                               Fn schema/Op $ -> Unit
                               -> Unit
-                            d! $ :: :pointer $ code :id
+                            d! $ schema/Op :pointer $ code :id
                             , &unit
                         div ({})
                           <> (code :code)
@@ -430,7 +430,7 @@
                 match
                   try-parse-cirru-edn-as raw $ Map Tag app.schema/StateValue
                   (:ok saved)
-                    dispatch! $ :: :hydrate-storage saved
+                    dispatch! $ schema/Op :hydrate-storage saved
                   (:err _)
                     raise "|Unable to parse QRcode Shelf storage; original data retained and automatic saving not started."
               (:none) &unit
@@ -546,20 +546,30 @@
         'legacy-truthy? $ %{} 'CodeEntry
           :doc "|Preserve legacy truthiness for values read from old stores."
           :code $ quote $ defn legacy-truthy? (value)
-            match (nil->option value)
-              (:none) false
-              (:some present)
-                match (try-decode-map-as present Bool)
+            if (nil? value) false $ match
+              try-decode-map-as value $ Option StateValue
+              (:ok opt)
+                match opt
+                  (:none) false
+                  (:some inner)
+                    match (try-decode-map-as inner Bool)
+                      (:ok b) b
+                      (:err _)
+                        match (try-decode-map-as inner Unit)
+                          (:ok _) false
+                          (:err _) true
+              (:err _)
+                match (try-decode-map-as value Bool)
                   (:ok b) b
                   (:err _)
-                    match (try-decode-map-as present Unit)
+                    match (try-decode-map-as value Unit)
                       (:ok _) false
                       (:err _) true
           :examples $ []
-          :schema $ quote $ Fn T (-> Bool) (:generics T)
+          :schema $ quote $ Fn T (-> Bool) (:generics T) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |legacy-conditions)
             :code $ quote $ do
-              assert= false $ legacy-truthy? nil
+              assert= false $ legacy-truthy? None
               assert= false $ legacy-truthy? &unit
               assert= false $ legacy-truthy? false
               assert= true $ legacy-truthy? true
